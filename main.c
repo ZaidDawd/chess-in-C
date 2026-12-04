@@ -63,9 +63,9 @@ int main(void)
 
     init_board(board);
 
-    printf("Chess in C - Milestone 2\n");
+    printf("Chess in C - Milestone 3\n");
     printf("Type a square like e2 to pick a piece, then a square like e4 to move it.\n");
-    printf("Type 'quit' at any prompt to exit.\n");
+    printf("Pieces must follow their movement rules. Type 'quit' at any prompt to exit.\n");
     print_board(board);
 
     while (1) {
@@ -110,6 +110,8 @@ int main(void)
             printf("The destination is the same as the starting square.\n");
         } else if (result == MOVE_NO_PIECE) {
             printf("There is no piece on the starting square.\n");
+        } else if (result == MOVE_ILLEGAL) {
+            printf("Illegal move: a %c can't move there. Try again.\n", piece);
         } else {
             if (captured != EMPTY_SQUARE) {
                 printf("%c captured %c!\n", piece, captured);

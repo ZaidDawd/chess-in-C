@@ -7,7 +7,8 @@
 typedef enum {
     MOVE_OK,            /* the move was made */
     MOVE_NO_PIECE,      /* the starting square is empty */
-    MOVE_SAME_SQUARE    /* the start and destination are the same square */
+    MOVE_SAME_SQUARE,   /* the start and destination are the same square */
+    MOVE_ILLEGAL        /* the move breaks the piece's movement rules */
 } MoveResult;
 
 /*
@@ -21,9 +22,11 @@ int parse_square(const char *text, int *row, int *col);
 int has_piece(char board[BOARD_SIZE][BOARD_SIZE], int row, int col);
 
 /*
- * Moves the piece from (from_row, from_col) to (to_row, to_col).
- * Any piece on the destination is captured (replaced).
- * No chess rules are checked yet.
+ * Moves the piece from (from_row, from_col) to (to_row, to_col),
+ * but only if the move follows the piece's movement rules.
+ * Any opponent piece on the destination is captured (replaced).
+ * Returns MOVE_OK if the board was changed, otherwise an error code
+ * and the board is left untouched.
  */
 MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE],
                       int from_row, int from_col,

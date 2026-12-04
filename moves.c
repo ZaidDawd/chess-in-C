@@ -1,5 +1,6 @@
 #include <string.h>
 #include "moves.h"
+#include "pieces.h"
 
 int parse_square(const char *text, int *row, int *col)
 {
@@ -40,10 +41,13 @@ MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE],
         return MOVE_NO_PIECE;
     }
 
-    /* Without this check, the piece would be copied onto itself
-       and then erased, making it vanish from the board. */
     if (from_row == to_row && from_col == to_col) {
         return MOVE_SAME_SQUARE;
+    }
+
+    /* Ask pieces.c whether this move follows the piece's rules. */
+    if (!is_valid_piece_move(board, from_row, from_col, to_row, to_col)) {
+        return MOVE_ILLEGAL;
     }
 
     /* Copy the piece to the destination (this replaces any captured piece),
