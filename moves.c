@@ -49,9 +49,9 @@ MoveResult check_selection(char board[BOARD_SIZE][BOARD_SIZE],
     return MOVE_OK;
 }
 
-MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE], Player player,
-                      int from_row, int from_col,
-                      int to_row, int to_col)
+MoveResult test_move(char board[BOARD_SIZE][BOARD_SIZE], Player player,
+                     int from_row, int from_col,
+                     int to_row, int to_col)
 {
     /* The starting square must hold one of this player's pieces. */
     MoveResult selection = check_selection(board, from_row, from_col, player);
@@ -68,21 +68,43 @@ MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE], Player player,
         return MOVE_ILLEGAL;
     }
 
-    /* Save the two squares we are about to change, so we can undo. */
+    /* Save the two squares we are about to change. */
     char moving_piece = board[from_row][from_col];
     char captured_piece = board[to_row][to_col];  /* '.' if nothing is captured */
 
-    /* Temporarily make the move (including any capture). */
+    /* Temporarily make the move (including any capture)... */
     board[to_row][to_col] = moving_piece;
     board[from_row][from_col] = EMPTY_SQUARE;
 
-    /* If our own king is now attacked, put everything back and reject the move. */
-    if (is_in_check(board, player)) {
-        board[from_row][from_col] = moving_piece;
-        board[to_row][to_col] = captured_piece;
+    /* ...see whether our own king is attacked... */
+    int king_attacked = is_in_check(board, player);
+
+    /* ...and ALWAYS put both squares back exactly as they were. */
+    board[from_row][from_col] = moving_piece;
+    board[to_row][to_col] = captured_piece;
+
+    if (king_attacked) {
         return MOVE_KING_IN_CHECK;
     }
 
-    /* The king is safe, so the temporary move simply becomes the real move. */
+    return MOVE_OK;
+}
+
+MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE], Player player,
+                      int from_row, int from_col,
+                      int to_row, int to_col)
+{
+    /* First find out whether the move is legal (this doesn't change the board). */
+    MoveResult result = test_move(board, player, from_row, from_col, to_row, to_col);
+    if (result != MOVE_OK) {
+        return result;
+    }
+
+    /* It is legal, so make the move for real: copy the piece to the
+       destination (this replaces any captured piece), then empty the
+       square it came from. */
+    board[to_row][to_col] = board[from_row][from_col];
+    board[from_row][from_col] = EMPTY_SQUARE;
+
     return MOVE_OK;
 }

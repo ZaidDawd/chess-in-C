@@ -6,7 +6,7 @@
 
 /* The possible outcomes of selecting a piece or trying to move it. */
 typedef enum {
-    MOVE_OK,              /* everything is fine (the move was made) */
+    MOVE_OK,              /* everything is fine (the move is legal / was made) */
     MOVE_NO_PIECE,        /* the starting square is empty */
     MOVE_WRONG_COLOR,     /* the piece belongs to the other player */
     MOVE_SAME_SQUARE,     /* the start and destination are the same square */
@@ -33,9 +33,17 @@ MoveResult check_selection(char board[BOARD_SIZE][BOARD_SIZE],
                            int row, int col, Player player);
 
 /*
- * Tries to move a piece for the given player.
- * The move is made only if the piece belongs to the player, follows its
- * movement rules, AND does not leave the player's own king in check.
+ * Tests whether a move is fully legal for the given player, WITHOUT
+ * making it. Checks ownership, movement rules and king safety.
+ * Returns MOVE_OK if the move is legal, otherwise the reason it is not.
+ * The board is always left exactly as it was.
+ */
+MoveResult test_move(char board[BOARD_SIZE][BOARD_SIZE], Player player,
+                     int from_row, int from_col,
+                     int to_row, int to_col);
+
+/*
+ * Makes a move for the given player if it is legal (see test_move).
  * Any opponent piece on the destination is captured.
  * Returns MOVE_OK if the board was changed, otherwise an error code
  * and the board is left exactly as it was.

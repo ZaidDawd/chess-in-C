@@ -18,7 +18,8 @@ typedef enum {
 typedef enum {
     TURN_DONE,       /* a move was made, so the turn passes to the other player */
     TURN_RETRY,      /* the attempt failed, the same player tries again */
-    TURN_QUIT        /* the player wants to leave the game */
+    TURN_QUIT,       /* the player wants to leave the game */
+    TURN_GAME_OVER   /* the move ended the game (checkmate or stalemate) */
 } TurnResult;
 
 /*
@@ -129,21 +130,38 @@ static void print_move_error(MoveResult result, char piece, Player player)
 }
 
 /*
- * After 'mover' has made a move, tells the players if the opponent's
- * king is now under attack.
+ * Called after 'mover' has made a move. Looks at the opponent, who moves
+ * next, and prints the right message:
+ *   - checkmate (mover wins),
+ *   - stalemate (draw),
+ *   - or a plain check warning.
+ * Returns 1 if the game is over, 0 if play should continue.
  */
-static void announce_check(char board[BOARD_SIZE][BOARD_SIZE], Player mover)
+static int report_game_state(char board[BOARD_SIZE][BOARD_SIZE], Player mover)
 {
     Player opponent = other_player(mover);
+
+    if (is_checkmate(board, opponent)) {
+        printf("CHECKMATE! %s wins!\n", player_name(mover));
+        return 1;
+    }
+
+    if (is_stalemate(board, opponent)) {
+        printf("STALEMATE! The game is a draw.\n");
+        return 1;
+    }
 
     if (is_in_check(board, opponent)) {
         printf("CHECK! %s's king is under attack.\n", player_name(opponent));
     }
+
+    return 0;
 }
 
 /*
  * Runs ONE attempt at a turn for the given player.
- * Returns TURN_DONE only if a move was successfully made.
+ * Returns TURN_DONE if a move was made, or TURN_GAME_OVER if that move
+ * ended the game.
  */
 static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
 {
@@ -196,7 +214,11 @@ static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
         printf("%c captured %c!\n", piece, captured);
     }
     print_board(board);
-    announce_check(board, player);
+
+    /* Did this move end the game? */
+    if (report_game_state(board, player)) {
+        return TURN_GAME_OVER;
+    }
 
     return TURN_DONE;
 }
@@ -208,7 +230,7 @@ int main(void)
 
     init_board(board);
 
-    printf("Chess in C - Milestone 5\n");
+    printf("Chess in C - Milestone 6\n");
     printf("White and Black take turns. Enter squares like e2 and e4.\n");
     printf("Type 'quit' at any prompt to exit.\n");
     print_board(board);
@@ -216,7 +238,9 @@ int main(void)
     while (1) {
         TurnResult turn = play_turn(board, current_player);
 
-        if (turn == TURN_QUIT) {
+        /* Leave the loop if the player quit or the game has ended.
+           No more moves are possible after that. */
+        if (turn == TURN_QUIT || turn == TURN_GAME_OVER) {
             break;
         }
 
