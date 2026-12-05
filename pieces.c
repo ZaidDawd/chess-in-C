@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include "pieces.h"
 
-/* ---------- Small helper functions (private to this file) ---------- */
+/* ---------- Small helper functions ---------- */
 
 int is_white_piece(char piece)
 {
@@ -14,6 +14,14 @@ int is_black_piece(char piece)
 {
     /* Lowercase letters are Black. */
     return islower((unsigned char)piece) != 0;
+}
+
+int piece_belongs_to(char piece, Player player)
+{
+    if (player == PLAYER_WHITE) {
+        return is_white_piece(piece);
+    }
+    return is_black_piece(piece);
 }
 
 /* Returns 1 if both characters are pieces of the same color. */
@@ -152,7 +160,7 @@ static int is_valid_king_move(int from_row, int from_col,
     return abs(to_row - from_row) <= 1 && abs(to_col - from_col) <= 1;
 }
 
-/* ---------- The one function other files use ---------- */
+/* ---------- The main validation function ---------- */
 
 int is_valid_piece_move(char board[BOARD_SIZE][BOARD_SIZE],
                         int from_row, int from_col,

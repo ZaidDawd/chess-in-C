@@ -3,8 +3,23 @@
 #include <string.h>
 #include "board.h"
 #include "moves.h"
+#include "check.h"
 
 #define INPUT_SIZE 32
+
+/* What happened when we asked the player for a square. */
+typedef enum {
+    INPUT_OK,        /* a valid square was entered */
+    INPUT_INVALID,   /* the text was not a valid square */
+    INPUT_QUIT       /* the player typed quit (or input ended) */
+} InputResult;
+
+/* What happened during one attempt at a turn. */
+typedef enum {
+    TURN_DONE,       /* a move was made, so the turn passes to the other player */
+    TURN_RETRY,      /* the attempt failed, the same player tries again */
+    TURN_QUIT        /* the player wants to leave the game */
+} TurnResult;
 
 /*
  * Shows a prompt and reads one line of input into buffer.
@@ -54,69 +69,160 @@ static int read_line(const char *prompt, char *buffer, size_t size)
     return 1;
 }
 
+/* Returns the player's name as text, for messages. */
+static const char *player_name(Player player)
+{
+    return (player == PLAYER_WHITE) ? "White" : "Black";
+}
+
+/* Returns the player who is NOT the given player. */
+static Player other_player(Player player)
+{
+    return (player == PLAYER_WHITE) ? PLAYER_BLACK : PLAYER_WHITE;
+}
+
+/*
+ * Asks for one square and converts it to a row and column.
+ * Handles "quit" and invalid text, printing a message for invalid text.
+ */
+static InputResult ask_for_square(const char *prompt, int *row, int *col)
+{
+    char input[INPUT_SIZE];
+
+    if (!read_line(prompt, input, sizeof input)) {
+        return INPUT_QUIT;  /* input ended, so leave the game */
+    }
+    if (strcmp(input, "quit") == 0) {
+        return INPUT_QUIT;
+    }
+    if (!parse_square(input, row, col)) {
+        printf("Invalid square. Use a letter a-h followed by a number 1-8.\n");
+        return INPUT_INVALID;
+    }
+
+    return INPUT_OK;
+}
+
+/* Prints an error message that matches the reason a move failed. */
+static void print_move_error(MoveResult result, char piece, Player player)
+{
+    switch (result) {
+        case MOVE_NO_PIECE:
+            printf("There is no piece on that square.\n");
+            break;
+        case MOVE_WRONG_COLOR:
+            printf("That piece belongs to %s. It is %s's turn.\n",
+                   player_name(other_player(player)), player_name(player));
+            break;
+        case MOVE_SAME_SQUARE:
+            printf("The destination is the same as the starting square.\n");
+            break;
+        case MOVE_ILLEGAL:
+            printf("Illegal move: a %c can't move there.\n", piece);
+            break;
+        case MOVE_KING_IN_CHECK:
+            printf("Illegal move: it would leave your king under attack.\n");
+            break;
+        case MOVE_OK:
+            break;  /* not an error, nothing to print */
+    }
+}
+
+/*
+ * After 'mover' has made a move, tells the players if the opponent's
+ * king is now under attack.
+ */
+static void announce_check(char board[BOARD_SIZE][BOARD_SIZE], Player mover)
+{
+    Player opponent = other_player(mover);
+
+    if (is_in_check(board, opponent)) {
+        printf("CHECK! %s's king is under attack.\n", player_name(opponent));
+    }
+}
+
+/*
+ * Runs ONE attempt at a turn for the given player.
+ * Returns TURN_DONE only if a move was successfully made.
+ */
+static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
+{
+    int from_row, from_col;
+    int to_row, to_col;
+    InputResult input_result;
+
+    printf("--- %s's turn ---\n", player_name(player));
+
+    /* Step 1: ask which piece to move. */
+    input_result = ask_for_square("Move from (e.g. e2): ", &from_row, &from_col);
+    if (input_result == INPUT_QUIT) {
+        return TURN_QUIT;
+    }
+    if (input_result == INPUT_INVALID) {
+        return TURN_RETRY;
+    }
+
+    /* Step 2: make sure the square holds one of this player's pieces. */
+    MoveResult selection = check_selection(board, from_row, from_col, player);
+    if (selection != MOVE_OK) {
+        print_move_error(selection, EMPTY_SQUARE, player);
+        return TURN_RETRY;
+    }
+
+    char piece = board[from_row][from_col];
+    printf("Selected %c on %c%d.\n", piece, 'a' + from_col, BOARD_SIZE - from_row);
+
+    /* Step 3: ask where to move it. */
+    input_result = ask_for_square("Move to (e.g. e4): ", &to_row, &to_col);
+    if (input_result == INPUT_QUIT) {
+        return TURN_QUIT;
+    }
+    if (input_result == INPUT_INVALID) {
+        return TURN_RETRY;
+    }
+
+    /* Remember what is on the destination so we can report a capture. */
+    char captured = board[to_row][to_col];
+
+    /* Step 4: try the move. */
+    MoveResult result = move_piece(board, player, from_row, from_col, to_row, to_col);
+    if (result != MOVE_OK) {
+        print_move_error(result, piece, player);
+        return TURN_RETRY;
+    }
+
+    /* The move worked. */
+    if (captured != EMPTY_SQUARE) {
+        printf("%c captured %c!\n", piece, captured);
+    }
+    print_board(board);
+    announce_check(board, player);
+
+    return TURN_DONE;
+}
+
 int main(void)
 {
     char board[BOARD_SIZE][BOARD_SIZE];
-    char input[INPUT_SIZE];
-    int from_row, from_col;
-    int to_row, to_col;
+    Player current_player = PLAYER_WHITE;  /* White always moves first */
 
     init_board(board);
 
-    printf("Chess in C - Milestone 3\n");
-    printf("Type a square like e2 to pick a piece, then a square like e4 to move it.\n");
-    printf("Pieces must follow their movement rules. Type 'quit' at any prompt to exit.\n");
+    printf("Chess in C - Milestone 5\n");
+    printf("White and Black take turns. Enter squares like e2 and e4.\n");
+    printf("Type 'quit' at any prompt to exit.\n");
     print_board(board);
 
     while (1) {
-        /* Step 1: ask for the square of the piece to move. */
-        if (!read_line("Move from (e.g. e2): ", input, sizeof input)) {
-            break;  /* no more input */
-        }
-        if (strcmp(input, "quit") == 0) {
+        TurnResult turn = play_turn(board, current_player);
+
+        if (turn == TURN_QUIT) {
             break;
         }
-        if (!parse_square(input, &from_row, &from_col)) {
-            printf("Invalid square. Use a letter a-h followed by a number 1-8.\n");
-            continue;
-        }
-        if (!has_piece(board, from_row, from_col)) {
-            printf("There is no piece on %s. Try again.\n", input);
-            continue;
-        }
 
-        char piece = board[from_row][from_col];
-        printf("Selected %c on %s.\n", piece, input);
-
-        /* Step 2: ask for the destination square. */
-        if (!read_line("Move to (e.g. e4): ", input, sizeof input)) {
-            break;
-        }
-        if (strcmp(input, "quit") == 0) {
-            break;
-        }
-        if (!parse_square(input, &to_row, &to_col)) {
-            printf("Invalid square. Use a letter a-h followed by a number 1-8.\n");
-            continue;
-        }
-
-        /* Remember what is on the destination so we can report a capture. */
-        char captured = board[to_row][to_col];
-
-        /* Step 3: try the move. */
-        MoveResult result = move_piece(board, from_row, from_col, to_row, to_col);
-
-        if (result == MOVE_SAME_SQUARE) {
-            printf("The destination is the same as the starting square.\n");
-        } else if (result == MOVE_NO_PIECE) {
-            printf("There is no piece on the starting square.\n");
-        } else if (result == MOVE_ILLEGAL) {
-            printf("Illegal move: a %c can't move there. Try again.\n", piece);
-        } else {
-            if (captured != EMPTY_SQUARE) {
-                printf("%c captured %c!\n", piece, captured);
-            }
-            print_board(board);
+        /* Only a successful move passes the turn. */
+        if (turn == TURN_DONE) {
+            current_player = other_player(current_player);
         }
     }
 

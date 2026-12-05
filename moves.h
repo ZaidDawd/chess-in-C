@@ -2,13 +2,16 @@
 #define MOVES_H
 
 #include "board.h"
+#include "pieces.h"   /* for the Player type */
 
-/* The possible outcomes of trying to move a piece. */
+/* The possible outcomes of selecting a piece or trying to move it. */
 typedef enum {
-    MOVE_OK,            /* the move was made */
-    MOVE_NO_PIECE,      /* the starting square is empty */
-    MOVE_SAME_SQUARE,   /* the start and destination are the same square */
-    MOVE_ILLEGAL        /* the move breaks the piece's movement rules */
+    MOVE_OK,              /* everything is fine (the move was made) */
+    MOVE_NO_PIECE,        /* the starting square is empty */
+    MOVE_WRONG_COLOR,     /* the piece belongs to the other player */
+    MOVE_SAME_SQUARE,     /* the start and destination are the same square */
+    MOVE_ILLEGAL,         /* the move breaks the piece's movement rules */
+    MOVE_KING_IN_CHECK    /* the move would leave the player's own king attacked */
 } MoveResult;
 
 /*
@@ -22,13 +25,22 @@ int parse_square(const char *text, int *row, int *col);
 int has_piece(char board[BOARD_SIZE][BOARD_SIZE], int row, int col);
 
 /*
- * Moves the piece from (from_row, from_col) to (to_row, to_col),
- * but only if the move follows the piece's movement rules.
- * Any opponent piece on the destination is captured (replaced).
- * Returns MOVE_OK if the board was changed, otherwise an error code
- * and the board is left untouched.
+ * Checks whether the given player may pick the piece on this square.
+ * Returns MOVE_OK, MOVE_NO_PIECE (empty square) or MOVE_WRONG_COLOR
+ * (the piece belongs to the opponent). The board is not changed.
  */
-MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE],
+MoveResult check_selection(char board[BOARD_SIZE][BOARD_SIZE],
+                           int row, int col, Player player);
+
+/*
+ * Tries to move a piece for the given player.
+ * The move is made only if the piece belongs to the player, follows its
+ * movement rules, AND does not leave the player's own king in check.
+ * Any opponent piece on the destination is captured.
+ * Returns MOVE_OK if the board was changed, otherwise an error code
+ * and the board is left exactly as it was.
+ */
+MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE], Player player,
                       int from_row, int from_col,
                       int to_row, int to_col);
 

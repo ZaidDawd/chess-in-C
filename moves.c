@@ -1,6 +1,7 @@
 #include <string.h>
 #include "moves.h"
 #include "pieces.h"
+#include "check.h"
 
 int parse_square(const char *text, int *row, int *col)
 {
@@ -33,12 +34,29 @@ int has_piece(char board[BOARD_SIZE][BOARD_SIZE], int row, int col)
     return board[row][col] != EMPTY_SQUARE;
 }
 
-MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE],
+MoveResult check_selection(char board[BOARD_SIZE][BOARD_SIZE],
+                           int row, int col, Player player)
+{
+    if (!has_piece(board, row, col)) {
+        return MOVE_NO_PIECE;
+    }
+
+    /* The piece's letter case tells us who owns it. */
+    if (!piece_belongs_to(board[row][col], player)) {
+        return MOVE_WRONG_COLOR;
+    }
+
+    return MOVE_OK;
+}
+
+MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE], Player player,
                       int from_row, int from_col,
                       int to_row, int to_col)
 {
-    if (!has_piece(board, from_row, from_col)) {
-        return MOVE_NO_PIECE;
+    /* The starting square must hold one of this player's pieces. */
+    MoveResult selection = check_selection(board, from_row, from_col, player);
+    if (selection != MOVE_OK) {
+        return selection;
     }
 
     if (from_row == to_row && from_col == to_col) {
@@ -50,10 +68,21 @@ MoveResult move_piece(char board[BOARD_SIZE][BOARD_SIZE],
         return MOVE_ILLEGAL;
     }
 
-    /* Copy the piece to the destination (this replaces any captured piece),
-       then empty the square it came from. */
-    board[to_row][to_col] = board[from_row][from_col];
+    /* Save the two squares we are about to change, so we can undo. */
+    char moving_piece = board[from_row][from_col];
+    char captured_piece = board[to_row][to_col];  /* '.' if nothing is captured */
+
+    /* Temporarily make the move (including any capture). */
+    board[to_row][to_col] = moving_piece;
     board[from_row][from_col] = EMPTY_SQUARE;
 
+    /* If our own king is now attacked, put everything back and reject the move. */
+    if (is_in_check(board, player)) {
+        board[from_row][from_col] = moving_piece;
+        board[to_row][to_col] = captured_piece;
+        return MOVE_KING_IN_CHECK;
+    }
+
+    /* The king is safe, so the temporary move simply becomes the real move. */
     return MOVE_OK;
 }
