@@ -7,9 +7,9 @@
 
 #define INPUT_SIZE 32
 
-/* What happened when we asked the player for a square. */
+/* What happened when we asked the player for input. */
 typedef enum {
-    INPUT_OK,        /* a valid square was entered */
+    INPUT_OK,        /* valid input was entered */
     INPUT_INVALID,   /* the text was not a valid square */
     INPUT_QUIT       /* the player typed quit (or input ended) */
 } InputResult;
@@ -104,6 +104,45 @@ static InputResult ask_for_square(const char *prompt, int *row, int *col)
     return INPUT_OK;
 }
 
+/*
+ * Asks which piece a pawn should be promoted to. Keeps asking until the
+ * player gives a valid answer or types quit.
+ * On success, *choice is set to 'q', 'r', 'b' or 'n'.
+ */
+static InputResult ask_for_promotion(char *choice)
+{
+    char input[INPUT_SIZE];
+
+    while (1) {
+        if (!read_line("Promote your pawn to: q = queen, r = rook, b = bishop, n = knight: ",
+                       input, sizeof input)) {
+            return INPUT_QUIT;
+        }
+        if (strcmp(input, "quit") == 0) {
+            return INPUT_QUIT;
+        }
+
+        if (strcmp(input, "q") == 0 || strcmp(input, "queen") == 0) {
+            *choice = 'q';
+            return INPUT_OK;
+        }
+        if (strcmp(input, "r") == 0 || strcmp(input, "rook") == 0) {
+            *choice = 'r';
+            return INPUT_OK;
+        }
+        if (strcmp(input, "b") == 0 || strcmp(input, "bishop") == 0) {
+            *choice = 'b';
+            return INPUT_OK;
+        }
+        if (strcmp(input, "n") == 0 || strcmp(input, "knight") == 0) {
+            *choice = 'n';
+            return INPUT_OK;
+        }
+
+        printf("Invalid choice. Type q, r, b or n.\n");
+    }
+}
+
 /* Prints an error message that matches the reason a move failed. */
 static void print_move_error(MoveResult result, char piece, Player player)
 {
@@ -124,6 +163,17 @@ static void print_move_error(MoveResult result, char piece, Player player)
         case MOVE_KING_IN_CHECK:
             printf("Illegal move: it would leave your king under attack.\n");
             break;
+        case MOVE_CASTLE_NOT_ALLOWED:
+            printf("Castling is not allowed: the king or that rook has already moved, "
+                   "or there are pieces in between.\n");
+            break;
+        case MOVE_CASTLE_UNSAFE:
+            printf("Castling is not allowed: the king is in check, or would pass "
+                   "through or land on an attacked square.\n");
+            break;
+        case MOVE_BAD_PROMOTION:
+            printf("A pawn must be promoted to a queen, rook, bishop or knight.\n");
+            break;
         case MOVE_OK:
             break;  /* not an error, nothing to print */
     }
@@ -137,16 +187,17 @@ static void print_move_error(MoveResult result, char piece, Player player)
  *   - or a plain check warning.
  * Returns 1 if the game is over, 0 if play should continue.
  */
-static int report_game_state(char board[BOARD_SIZE][BOARD_SIZE], Player mover)
+static int report_game_state(char board[BOARD_SIZE][BOARD_SIZE],
+                             const GameState *state, Player mover)
 {
     Player opponent = other_player(mover);
 
-    if (is_checkmate(board, opponent)) {
+    if (is_checkmate(board, state, opponent)) {
         printf("CHECKMATE! %s wins!\n", player_name(mover));
         return 1;
     }
 
-    if (is_stalemate(board, opponent)) {
+    if (is_stalemate(board, state, opponent)) {
         printf("STALEMATE! The game is a draw.\n");
         return 1;
     }
@@ -163,7 +214,8 @@ static int report_game_state(char board[BOARD_SIZE][BOARD_SIZE], Player mover)
  * Returns TURN_DONE if a move was made, or TURN_GAME_OVER if that move
  * ended the game.
  */
-static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
+static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE],
+                            GameState *state, Player player)
 {
     int from_row, from_col;
     int to_row, to_col;
@@ -199,24 +251,56 @@ static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
         return TURN_RETRY;
     }
 
-    /* Remember what is on the destination so we can report a capture. */
-    char captured = board[to_row][to_col];
-
-    /* Step 4: try the move. */
-    MoveResult result = move_piece(board, player, from_row, from_col, to_row, to_col);
+    /* Step 4: find out whether the move is legal. This changes nothing,
+       so a rejected move costs the player nothing. */
+    MoveResult result = test_move(board, state, player, from_row, from_col, to_row, to_col);
     if (result != MOVE_OK) {
         print_move_error(result, piece, player);
         return TURN_RETRY;
     }
 
-    /* The move worked. */
-    if (captured != EMPTY_SQUARE) {
+    /* Step 5: if a pawn is about to promote, ask what it becomes.
+       This only happens for moves that are already known to be legal. */
+    char promotion = '\0';
+    if (needs_promotion(board, from_row, from_col, to_row)) {
+        if (ask_for_promotion(&promotion) == INPUT_QUIT) {
+            return TURN_QUIT;
+        }
+    }
+
+    /* Remember what is on the destination so we can report a capture. */
+    char captured = board[to_row][to_col];
+
+    /* Step 6: make the move. */
+    result = move_piece(board, state, player, from_row, from_col, to_row, to_col, promotion);
+    if (result != MOVE_OK) {
+        print_move_error(result, piece, player);
+        return TURN_RETRY;
+    }
+
+    /* The move worked. Describe anything special that happened. */
+    int was_castling = (piece == 'K' || piece == 'k') &&
+                       (to_col - from_col == 2 || from_col - to_col == 2);
+    int was_en_passant = (piece == 'P' || piece == 'p') &&
+                         from_col != to_col && captured == EMPTY_SQUARE;
+
+    if (was_castling) {
+        printf("%s castled %s.\n", player_name(player),
+               (to_col > from_col) ? "kingside" : "queenside");
+    } else if (was_en_passant) {
+        printf("%c captured a pawn en passant!\n", piece);
+    } else if (captured != EMPTY_SQUARE) {
         printf("%c captured %c!\n", piece, captured);
     }
+
+    if (promotion != '\0') {
+        printf("Pawn promoted to %c.\n", board[to_row][to_col]);
+    }
+
     print_board(board);
 
     /* Did this move end the game? */
-    if (report_game_state(board, player)) {
+    if (report_game_state(board, state, player)) {
         return TURN_GAME_OVER;
     }
 
@@ -226,17 +310,20 @@ static TurnResult play_turn(char board[BOARD_SIZE][BOARD_SIZE], Player player)
 int main(void)
 {
     char board[BOARD_SIZE][BOARD_SIZE];
+    GameState state;
     Player current_player = PLAYER_WHITE;  /* White always moves first */
 
     init_board(board);
+    init_game_state(&state);
 
-    printf("Chess in C - Milestone 6\n");
+    printf("Chess in C - Final Milestone\n");
     printf("White and Black take turns. Enter squares like e2 and e4.\n");
+    printf("To castle, move the king two squares (e1 to g1, for example).\n");
     printf("Type 'quit' at any prompt to exit.\n");
     print_board(board);
 
     while (1) {
-        TurnResult turn = play_turn(board, current_player);
+        TurnResult turn = play_turn(board, &state, current_player);
 
         /* Leave the loop if the player quit or the game has ended.
            No more moves are possible after that. */

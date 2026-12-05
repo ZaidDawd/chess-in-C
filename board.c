@@ -40,3 +40,16 @@ void print_board(char board[BOARD_SIZE][BOARD_SIZE])
 
     printf("\n   a b c d e f g h\n\n");
 }
+
+void init_game_state(GameState *state)
+{
+    /* At the start, everyone may castle on both sides. */
+    state->white_kingside = 1;
+    state->white_queenside = 1;
+    state->black_kingside = 1;
+    state->black_queenside = 1;
+
+    /* -1 means "no en passant capture is possible right now". */
+    state->ep_row = -1;
+    state->ep_col = -1;
+}

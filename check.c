@@ -88,7 +88,8 @@ int is_in_check(char board[BOARD_SIZE][BOARD_SIZE], Player player)
     return is_square_attacked(board, king_row, king_col, opponent);
 }
 
-int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE], Player player)
+int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE],
+                   const GameState *state, Player player)
 {
     /* Try every starting square... */
     for (int from_row = 0; from_row < BOARD_SIZE; from_row++) {
@@ -103,9 +104,10 @@ int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE], Player player)
             for (int to_row = 0; to_row < BOARD_SIZE; to_row++) {
                 for (int to_col = 0; to_col < BOARD_SIZE; to_col++) {
 
-                    /* test_move() checks the movement rules AND king safety,
-                       and always leaves the board unchanged. */
-                    if (test_move(board, player, from_row, from_col,
+                    /* test_move() checks the movement rules (castling and
+                       en passant included) AND king safety, and always
+                       leaves the board unchanged. */
+                    if (test_move(board, state, player, from_row, from_col,
                                   to_row, to_col) == MOVE_OK) {
                         return 1;  /* one legal move is enough */
                     }
@@ -117,12 +119,14 @@ int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE], Player player)
     return 0;  /* every piece, every destination: nothing is legal */
 }
 
-int is_checkmate(char board[BOARD_SIZE][BOARD_SIZE], Player player)
+int is_checkmate(char board[BOARD_SIZE][BOARD_SIZE],
+                 const GameState *state, Player player)
 {
-    return is_in_check(board, player) && !has_legal_move(board, player);
+    return is_in_check(board, player) && !has_legal_move(board, state, player);
 }
 
-int is_stalemate(char board[BOARD_SIZE][BOARD_SIZE], Player player)
+int is_stalemate(char board[BOARD_SIZE][BOARD_SIZE],
+                 const GameState *state, Player player)
 {
-    return !is_in_check(board, player) && !has_legal_move(board, player);
+    return !is_in_check(board, player) && !has_legal_move(board, state, player);
 }

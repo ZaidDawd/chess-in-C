@@ -29,16 +29,19 @@ int is_in_check(char board[BOARD_SIZE][BOARD_SIZE], Player player);
 
 /*
  * Returns 1 if the player has at least one fully legal move
- * (correct piece movement AND the player's king is safe afterwards).
- * Returns 0 if the player has no legal move at all.
+ * (correct movement, special moves included, AND the player's king is
+ * safe afterwards). Returns 0 if the player has no legal move at all.
  * The board is left exactly as it was.
  */
-int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE], Player player);
+int has_legal_move(char board[BOARD_SIZE][BOARD_SIZE],
+                   const GameState *state, Player player);
 
 /* Returns 1 if the player is in check AND has no legal move. */
-int is_checkmate(char board[BOARD_SIZE][BOARD_SIZE], Player player);
+int is_checkmate(char board[BOARD_SIZE][BOARD_SIZE],
+                 const GameState *state, Player player);
 
 /* Returns 1 if the player is NOT in check AND has no legal move. */
-int is_stalemate(char board[BOARD_SIZE][BOARD_SIZE], Player player);
+int is_stalemate(char board[BOARD_SIZE][BOARD_SIZE],
+                 const GameState *state, Player player);
 
 #endif /* CHECK_H */
