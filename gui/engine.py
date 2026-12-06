@@ -13,10 +13,28 @@ import ctypes
 import os
 from pathlib import Path
 
-# Values defined in chess_api.h.
+# ---------- Values defined in chess_api.h ----------
 WHITE = 0                 # CHESS_WHITE
 BLACK = 1                 # CHESS_BLACK
+
+STATUS_NORMAL = 0         # CHESS_STATUS_NORMAL
+STATUS_CHECK = 1          # CHESS_STATUS_CHECK
+STATUS_CHECKMATE = 2      # CHESS_STATUS_CHECKMATE
+STATUS_STALEMATE = 3      # CHESS_STATUS_STALEMATE
+
+MOVE_OK = 0               # CHESS_MOVE_OK (every other result is an error code)
+
+BOARD_SIZE = 8
 BOARD_BUFFER_SIZE = 65    # CHESS_BOARD_BUFFER_SIZE: 64 squares + 1 end-of-string byte
+MAX_DESTINATIONS = 64     # CHESS_MAX_DESTINATIONS
+
+# Readable names for the CHESS_ERR_... codes (used for console messages).
+RESULT_NAMES = {
+    0: "OK", 1: "bad coordinates", 2: "game over", 3: "no piece there",
+    4: "wrong colour", 5: "same square", 6: "illegal move",
+    7: "would leave king in check", 8: "castling not allowed",
+    9: "castling unsafe", 10: "bad promotion choice",
+}
 
 # Every function the DLL must export. If one is missing, the DLL was built
 # without chess_api.c (or is an old build) and we say so clearly.
@@ -38,7 +56,7 @@ MINGW_BIN = Path(r"C:\msys64\ucrt64\bin")
 
 
 class ChessEngine:
-    """Loads chess_engine.dll and exposes the parts of the API the GUI uses."""
+    """Loads chess_engine.dll and exposes the API to the rest of the program."""
 
     def __init__(self, dll_path):
         dll_path = Path(dll_path)
@@ -91,7 +109,7 @@ class ChessEngine:
                                                 ctypes.c_int, ctypes.c_int]
         dll.chess_is_promotion_move.restype = ctypes.c_int
 
-    # ---------- Methods the GUI uses at this milestone ----------
+    # ---------- Game control and queries ----------
 
     def new_game(self):
         """Starts a fresh game (starting position, White to move)."""
@@ -111,3 +129,40 @@ class ChessEngine:
     def get_current_player(self):
         """Returns WHITE (0) or BLACK (1): the player whose turn it is."""
         return self._dll.chess_get_current_player()
+
+    def get_status(self):
+        """
+        Returns STATUS_NORMAL, STATUS_CHECK, STATUS_CHECKMATE or STATUS_STALEMATE
+        for the player whose turn it is.
+        """
+        return self._dll.chess_get_status()
+
+    # ---------- Moves ----------
+
+    def get_legal_moves(self, row, col):
+        """
+        Returns a list of (row, col) squares that the piece on (row, col) may
+        legally move to right now. The list is empty if the square is empty,
+        holds the other player's piece, or the piece has no legal move.
+        """
+        destinations = (ctypes.c_int * MAX_DESTINATIONS)()
+        count = self._dll.chess_get_legal_moves(row, col, destinations, MAX_DESTINATIONS)
+        if count < 0:
+            raise RuntimeError("chess_get_legal_moves failed")
+
+        # The engine sends each square as one number: row * 8 + col.
+        return [divmod(destinations[i], BOARD_SIZE) for i in range(count)]
+
+    def is_promotion_move(self, from_row, from_col, to_row, to_col):
+        """Returns True if this move is legal AND promotes a pawn."""
+        return self._dll.chess_is_promotion_move(from_row, from_col, to_row, to_col) == 1
+
+    def make_move(self, from_row, from_col, to_row, to_col, promotion="\0"):
+        """
+        Asks the engine to make a move. 'promotion' is 'q', 'r', 'b' or 'n' and
+        is only needed when a pawn promotes. Returns MOVE_OK (0) if the move was
+        made, otherwise an error code (see RESULT_NAMES). A refused move changes
+        nothing.
+        """
+        return self._dll.chess_make_move(from_row, from_col, to_row, to_col,
+                                         promotion.encode("ascii"))
