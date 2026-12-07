@@ -157,17 +157,25 @@ class Selection:
         self.destinations = []
 
 
-def square_at(position):
+
+def flip_square(row, col, flipped):
+    """Convert board coordinates to screen coordinates, or vice versa."""
+    if flipped:
+        return 7 - row, 7 - col
+    return row, col
+
+
+def square_at(position, flipped=False):
     """
-    Converts a mouse position in pixels to a (row, col) board square, or None
-    if the mouse is outside the board.
+    Convert a mouse position into the correct C engine board coordinates.
     """
     x, y = position
-    col = (x - BOARD_LEFT) // SQUARE_SIZE
-    row = (y - BOARD_TOP) // SQUARE_SIZE
+    screen_col = (x - BOARD_LEFT) // SQUARE_SIZE
+    screen_row = (y - BOARD_TOP) // SQUARE_SIZE
 
-    if 0 <= row < 8 and 0 <= col < 8:
-        return row, col
+    if 0 <= screen_row < 8 and 0 <= screen_col < 8:
+        return flip_square(screen_row, screen_col, flipped)
+
     return None
 
 
@@ -250,54 +258,80 @@ def draw_board(screen):
             pygame.draw.rect(screen, color, rect)
 
 
-def draw_highlights(screen, board, selection, highlights):
-    """
-    Marks the selected square and its legal destinations. Drawn before the
-    pieces, so the pieces stay on top of the colour.
-    """
+
+def draw_highlights(screen, board, selection, highlights, flipped):
+    """Draw selected squares and legal move indicators."""
     if selection.square is None:
         return
 
     row, col = selection.square
-    screen.blit(highlights["selected"],
-                (BOARD_LEFT + col * SQUARE_SIZE, BOARD_TOP + row * SQUARE_SIZE))
+    screen_row, screen_col = flip_square(row, col, flipped)
+
+    screen.blit(
+        highlights["selected"],
+        (BOARD_LEFT + screen_col * SQUARE_SIZE,
+         BOARD_TOP + screen_row * SQUARE_SIZE)
+    )
 
     for row, col in selection.destinations:
-        # A destination that holds a piece is a capture; an empty one gets a dot.
+        screen_row, screen_col = flip_square(row, col, flipped)
+
         kind = "dot" if board[row * 8 + col] == "." else "capture"
-        screen.blit(highlights[kind],
-                    (BOARD_LEFT + col * SQUARE_SIZE, BOARD_TOP + row * SQUARE_SIZE))
+
+        screen.blit(
+            highlights[kind],
+            (BOARD_LEFT + screen_col * SQUARE_SIZE,
+             BOARD_TOP + screen_row * SQUARE_SIZE)
+        )
 
 
-def draw_coordinates(screen, font):
-    """Draws rank numbers (8 at the top down to 1) and file letters (a to h)."""
-    for row in range(8):
-        label = font.render(str(8 - row), True, COLOR_TEXT)
-        center = (BOARD_LEFT // 2, BOARD_TOP + row * SQUARE_SIZE + SQUARE_SIZE // 2)
+
+
+def draw_coordinates(screen, font, flipped):
+    """Draw rank and file labels according to the current orientation."""
+
+    for screen_row in range(8):
+        rank = screen_row + 1 if flipped else 8 - screen_row
+
+        label = font.render(str(rank), True, COLOR_TEXT)
+        center = (
+            BOARD_LEFT // 2,
+            BOARD_TOP + screen_row * SQUARE_SIZE + SQUARE_SIZE // 2
+        )
         screen.blit(label, label.get_rect(center=center))
 
-    for col in range(8):
-        label = font.render(chr(ord("a") + col), True, COLOR_TEXT)
-        center = (BOARD_LEFT + col * SQUARE_SIZE + SQUARE_SIZE // 2,
-                  BOARD_TOP + BOARD_PIXELS + 22)
+    for screen_col in range(8):
+        file_index = 7 - screen_col if flipped else screen_col
+
+        label = font.render(chr(ord("a") + file_index), True, COLOR_TEXT)
+        center = (
+            BOARD_LEFT + screen_col * SQUARE_SIZE + SQUARE_SIZE // 2,
+            BOARD_TOP + BOARD_PIXELS + 22
+        )
         screen.blit(label, label.get_rect(center=center))
 
 
-def draw_pieces(screen, board, piece_images):
-    """
-    Draws every piece described by the engine's 64-character board string.
-    Character number (row * 8 + col) is the square in that row and column.
-    """
-    offset = (SQUARE_SIZE - PIECE_SIZE) // 2   # centre the piece inside its square
 
-    for row in range(8):
-        for col in range(8):
+
+def draw_pieces(screen, board, piece_images, flipped):
+    """Draw pieces using the current board orientation."""
+    offset = (SQUARE_SIZE - PIECE_SIZE) // 2
+
+    for screen_row in range(8):
+        for screen_col in range(8):
+
+            row, col = flip_square(screen_row, screen_col, flipped)
+
             symbol = board[row * 8 + col]
+
             if symbol == ".":
-                continue                       # empty square
-            x = BOARD_LEFT + col * SQUARE_SIZE + offset
-            y = BOARD_TOP + row * SQUARE_SIZE + offset
+                continue
+
+            x = BOARD_LEFT + screen_col * SQUARE_SIZE + offset
+            y = BOARD_TOP + screen_row * SQUARE_SIZE + offset
+
             screen.blit(piece_images[symbol], (x, y))
+
 
 
 def draw_turn_indicator(screen, font, player):
@@ -340,12 +374,15 @@ def draw_status_bar(screen, font, player, status):
 
 # ---------- The program ----------
 
+
+# ---------- The program ----------
+
 def main():
     # Load the engine first, so a missing or wrong DLL gives a clear message
     # in the console instead of an empty window.
     try:
         engine = ChessEngine(DLL_PATH)
-    except (OSError, RuntimeError) as error:   # FileNotFoundError is a kind of OSError
+    except (OSError, RuntimeError) as error:
         print("Could not start the chess engine:")
         print(error)
         sys.exit(1)
@@ -357,7 +394,7 @@ def main():
     pygame.display.set_caption("Chess in C")
     clock = pygame.time.Clock()
 
-    # If these fonts are not installed, SysFont quietly falls back to a default.
+    # Fonts
     ui_font = pygame.font.SysFont("segoeui,arial,helvetica", 32)
     coordinate_font = pygame.font.SysFont("segoeui,arial,helvetica", 26)
     placeholder_font = pygame.font.Font(None, 56)
@@ -368,26 +405,35 @@ def main():
 
     running = True
     while running:
-        # Handle events. Without this loop the window would freeze and could not be closed.
+
+        # Get the current player to determine board orientation.
+        flipped = engine.get_current_player() == BLACK
+
+        # Handle events.
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:   # left click
-                square = square_at(event.pos)
+
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                square = square_at(event.pos, flipped)
+
                 if square is not None:
                     handle_click(engine, selection, square)
 
-        # Ask the engine for the current position, turn and status. These are
-        # three tiny calls per frame, so we never keep our own copy of the game.
+        # Get the current game state.
         board = engine.get_board()
         player = engine.get_current_player()
         status = engine.get_status()
 
+        # Update orientation in case the player changed after a move.
+        flipped = player == BLACK
+
+        # Draw everything.
         screen.fill(COLOR_BACKGROUND)
         draw_board(screen)
-        draw_highlights(screen, board, selection, highlights)
-        draw_coordinates(screen, coordinate_font)
-        draw_pieces(screen, board, piece_images)
+        draw_highlights(screen, board, selection, highlights, flipped)
+        draw_coordinates(screen, coordinate_font, flipped)
+        draw_pieces(screen, board, piece_images, flipped)
         draw_status_bar(screen, ui_font, player, status)
 
         pygame.display.flip()
