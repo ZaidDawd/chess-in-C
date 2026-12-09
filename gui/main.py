@@ -738,7 +738,7 @@ def main():
                 if restart_button.contains(event.pos):
                     restart_game(engine, selection, captured, drag)
                 else:
-                    square = square_at(event.pos, is_flipped(engine))
+                    square = square_at(event.pos, False)
                     if square is not None:
                         handle_click(engine, selection, captured, drag, square, event.pos)
 
@@ -746,7 +746,7 @@ def main():
                 drag.move_to(event.pos)
 
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                square = square_at(event.pos, is_flipped(engine))
+                square = square_at(event.pos, False)
                 handle_release(engine, selection, captured, drag, square, event.pos)
 
         # Get the current game state.
@@ -755,7 +755,7 @@ def main():
         status = engine.get_status()
 
         # Update orientation in case the player changed after a move.
-        flipped = player == BLACK
+        flipped = False
         hidden_square = drag.origin if drag.moving else None
 
         # Draw everything, back to front.
